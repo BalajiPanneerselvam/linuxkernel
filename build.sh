@@ -9,13 +9,63 @@ source /home/balajipanneerselvam/projects/bare-metal-linux/bootloader/setup-tool
 export ARCH=arm64
 export CROSS_COMPILE=${CROSS_COMPILE_64}
 
-KERNEL_SRC=$(pwd)
+KERNEL_SRC=$(cd -- "$(dirname -- "$0")" && pwd)
 BUILD_DIR=${KERNEL_SRC}/build
 REPORT_DIR=${KERNEL_SRC}/metrics/reports
 CSV_FILE=${KERNEL_SRC}/metrics/build_history.csv
 
 mkdir -p "${BUILD_DIR}"
 mkdir -p "${REPORT_DIR}"
+
+resolve_dts_target()
+{
+    local input="$1"
+
+    if [ "${input}" = "all" ]; then
+        echo "all"
+        return
+    fi
+
+    local candidate="${input}"
+
+    case "${candidate}" in
+        arch/arm64/boot/dts/*|arch/arm/boot/dts/*)
+            ;;
+        *)
+            if [ -f "${candidate}" ]; then
+                :
+            elif [ -f "${KERNEL_SRC}/${candidate}" ]; then
+                candidate="${candidate}"
+            elif [ -f "${KERNEL_SRC}/arch/arm64/boot/dts/${candidate}" ]; then
+                candidate="arch/arm64/boot/dts/${candidate}"
+            elif [ -f "${KERNEL_SRC}/arch/arm/boot/dts/${candidate}" ]; then
+                candidate="arch/arm/boot/dts/${candidate}"
+            else
+                candidate="arch/arm64/boot/dts/${candidate}"
+            fi
+            ;;
+    esac
+
+    case "${candidate}" in
+        arch/arm64/boot/dts/*)
+            candidate="${candidate#arch/arm64/boot/dts/}"
+            ;;
+        arch/arm/boot/dts/*)
+            candidate="${candidate#arch/arm/boot/dts/}"
+            ;;
+    esac
+
+    case "${candidate}" in
+        *.dts)
+            candidate="${candidate%.dts}.dtb"
+            ;;
+        *.dtsi)
+            candidate="${candidate%.dtsi}.dtb"
+            ;;
+    esac
+
+    echo "${candidate}"
+}
 
 usage()
 {
@@ -25,6 +75,7 @@ usage()
     echo "  $0 defconfig"
     echo "  $0 menuconfig"
     echo "  $0 build"
+    echo "  $0 dts [all|<path/to/file.dts>]"
     echo "  $0 clean"
     echo "  $0 mrproper"
     echo
@@ -131,6 +182,21 @@ make O=${BUILD_DIR} savedefconfig
 menuconfig)
 
 make O=${BUILD_DIR} menuconfig
+
+;;
+
+dts)
+
+DTS_TARGET=${2:-all}
+
+if [ "${DTS_TARGET}" = "all" ]; then
+    echo "Building all device tree blobs..."
+    make O=${BUILD_DIR} dtbs
+else
+    RESOLVED_TARGET=$(resolve_dts_target "${DTS_TARGET}")
+    echo "Building device tree target: ${RESOLVED_TARGET}"
+    make O=${BUILD_DIR} "${RESOLVED_TARGET}"
+fi
 
 ;;
 
